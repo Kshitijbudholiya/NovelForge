@@ -16,7 +16,11 @@ from PyQt6.QtWidgets import (
     QProgressBar,
 )
 
-from novelforge.ui.widgets import MessageBubble, EmptyState
+from PyQt6.QtCore import QSize
+
+from ui.icons import icon, icon_label
+from ui.style import C_AMBER
+from ui.widgets import MessageBubble, EmptyState
 
 
 class ChatPanel(QWidget):
@@ -92,12 +96,12 @@ class ChatPanel(QWidget):
             self._progress.show()
             self._send_btn.setEnabled(False)
             self._input.setEnabled(False)
-            self._send_btn.setText("…")
+            self._send_btn.setText("  …")
             if status:
                 self._hdr_status.setText(status)
         else:
             self._progress.hide()
-            self._send_btn.setText("Send  ▶")
+            self._send_btn.setText("  Send")
             if self._interactive:
                 self._send_btn.setEnabled(True)
                 self._input.setEnabled(True)
@@ -118,43 +122,33 @@ class ChatPanel(QWidget):
 
         h = QHBoxLayout(bar)
         h.setContentsMargins(16, 0, 16, 0)
-        h.setSpacing(6)
+        h.setSpacing(8)
 
-        self._hdr_icon = QLabel("✦")
-        self._hdr_icon.setObjectName("hdr_icon")
+        self._hdr_icon = icon_label("sparkles", C_AMBER, 18)
 
-        self._hdr_novel = QLabel("NovelForge")
+        self._hdr_novel = QLabel("Story Assistant")
         self._hdr_novel.setObjectName("hdr_novel")
-
-        self._hdr_chevron = QLabel("›")
-        self._hdr_chevron.setObjectName("hdr_chevron")
-        self._hdr_chevron.hide()
 
         self._hdr_chapter = QLabel("")
         self._hdr_chapter.setObjectName("hdr_chapter")
-        self._hdr_chapter.hide()
 
         self._hdr_status = QLabel("")
         self._hdr_status.setObjectName("hdr_status")
 
         h.addWidget(self._hdr_icon)
-        h.addSpacing(2)
         h.addWidget(self._hdr_novel)
-        h.addWidget(self._hdr_chevron)
         h.addWidget(self._hdr_chapter)
         h.addStretch()
         h.addWidget(self._hdr_status)
         return bar
 
     def _update_header(self, novel_title: str, chapter: int | None) -> None:
-        self._hdr_novel.setText(novel_title or "NovelForge")
-        if chapter is not None:
-            self._hdr_chevron.show()
-            self._hdr_chapter.setText(f"Chapter {chapter}")
-            self._hdr_chapter.show()
-        else:
-            self._hdr_chevron.hide()
-            self._hdr_chapter.hide()
+        if not novel_title:
+            self._hdr_chapter.setText("")
+            return
+        scope = f"Chapter {chapter}" if chapter is not None else "Whole novel"
+        self._hdr_chapter.setText(f"·  {scope}")
+        self._hdr_chapter.setToolTip(novel_title)
 
     def _build_input(self) -> QFrame:
         area = QFrame()
@@ -167,16 +161,19 @@ class ChatPanel(QWidget):
         self._input = QTextEdit()
         self._input.setObjectName("chat_input")
         self._input.setPlaceholderText(
-            "Write a chapter instruction or ask a question about the story…"
+            "Ask about the story, or say what to write next…"
         )
         self._input.setFixedHeight(46)
         self._input.setAcceptRichText(False)
         self._input.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._input.installEventFilter(self)
 
-        self._send_btn = QPushButton("Send  ▶")
+        self._send_btn = QPushButton("  Send")
         self._send_btn.setObjectName("btn_send")
-        self._send_btn.setFixedSize(100, 46)
+        self._send_btn.setIcon(icon("send", "#0C0E14", 16, disabled="#5F5B4E"))
+        self._send_btn.setIconSize(QSize(16, 16))
+        self._send_btn.setToolTip("Send  (Ctrl+Enter)")
+        self._send_btn.setFixedSize(96, 46)
         self._send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._send_btn.clicked.connect(self._on_send)
 
@@ -231,6 +228,7 @@ class ChatPanel(QWidget):
                 continue
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
 
     def _show_empty(self, has_novel: bool) -> None:
@@ -241,6 +239,7 @@ class ChatPanel(QWidget):
     def _remove_empty(self) -> None:
         if self._empty is not None:
             self._msg_layout.removeWidget(self._empty)
+            self._empty.hide()
             self._empty.deleteLater()
             self._empty = None
 

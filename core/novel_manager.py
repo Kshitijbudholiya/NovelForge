@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from pathlib import Path
 
-NOVELS_DIR = Path("novels")
-NOVELS_DIR.mkdir(exist_ok=True)
+NOVELS_DIR = Path(os.environ.get("NOVELFORGE_NOVELS_DIR", "novels"))
+NOVELS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class NovelManager:

@@ -1,12 +1,12 @@
 """
-novelforge.ui.dialogs
+ ui.dialogs
 ~~~~~~~~~~~~~~~~~~~~~
 Modal dialog windows — New Novel creation form.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -17,10 +17,12 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QFrame,
     QSizePolicy,
+    QToolButton,
 )
 from PyQt6.QtGui import QKeySequence, QShortcut
 
-from novelforge.ui.style import C_AMBER, C_TEXT_DIM
+from ui.icons import icon, icon_label
+from ui.style import C_AMBER, C_TEXT_DIM
 
 
 class NewNovelDialog(QDialog):
@@ -46,12 +48,16 @@ class NewNovelDialog(QDialog):
         outer.setSpacing(0)
 
         hdr_row = QHBoxLayout()
-        title_lbl = QLabel("✦  New Novel")
+        title_lbl = QLabel("New Novel")
         title_lbl.setObjectName("dialog_title")
-        close_btn = QPushButton("✕")
-        close_btn.setObjectName("btn_ghost")
+        close_btn = QToolButton()
+        close_btn.setIcon(icon("close", C_TEXT_DIM, 16, hover="#F0ECD8"))
+        close_btn.setIconSize(QSize(16, 16))
         close_btn.setFixedSize(28, 28)
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.clicked.connect(self.reject)
+        hdr_row.addWidget(icon_label("feather", C_AMBER, 20))
+        hdr_row.addSpacing(8)
         hdr_row.addWidget(title_lbl)
         hdr_row.addStretch()
         hdr_row.addWidget(close_btn)
@@ -76,7 +82,7 @@ class NewNovelDialog(QDialog):
         outer.addSpacing(16)
 
         self._err = QLabel("")
-        self._err.setStyleSheet("color: #B84040; font-size: 11px;")
+        self._err.setObjectName("dialog_error")
         outer.addWidget(self._err)
 
         outer.addSpacing(4)
@@ -88,8 +94,10 @@ class NewNovelDialog(QDialog):
         cancel.setFixedHeight(36)
         cancel.clicked.connect(self.reject)
 
-        self._ok = QPushButton("✦  Generate Chapter 1")
+        self._ok = QPushButton("  Generate Chapter 1")
         self._ok.setObjectName("btn_primary")
+        self._ok.setIcon(icon("sparkles", "#0C0E14", 16))
+        self._ok.setIconSize(QSize(16, 16))
         self._ok.setFixedHeight(36)
         self._ok.clicked.connect(self._submit)
 

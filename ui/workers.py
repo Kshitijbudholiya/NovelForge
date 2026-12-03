@@ -1,5 +1,5 @@
 """
-novelforge.ui.workers
+ ui.workers
 ~~~~~~~~~~~~~~~~~~~~~
 QThread worker classes for all blocking AI operations.
 Each emits typed signals so the UI can react without polling.
@@ -7,7 +7,35 @@ Each emits typed signals so the UI can react without polling.
 
 from __future__ import annotations
 
+import threading
+
 from PyQt6.QtCore import QThread, pyqtSignal
+
+
+def sync_memory_async(
+    novel_id: str,
+    chapter: int,
+    chapter_text: str | None,
+    summary_text: str | None,
+) -> None:
+    """Push hand-edited text into the vector memory so the AI sees the edits.
+
+    Runs in a daemon thread and fails silently: saving to disk must never
+    depend on the AI backend (chromadb / embeddings) being available.
+    """
+
+    def _run() -> None:
+        try:
+            from core.memory import save_story, save_summary
+
+            if chapter_text and chapter_text.strip():
+                save_story(novel_id, chapter, chapter_text)
+            if summary_text and summary_text.strip():
+                save_summary(novel_id, chapter, summary_text)
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 class CreateNovelWorker(QThread):
@@ -26,13 +54,13 @@ class CreateNovelWorker(QThread):
 
     def run(self) -> None:
         try:
-            from novelforge.core.generators import (
+            from core.generators import (
                 create_first_chapter,
                 compress_memory,
                 extract_characters,
                 extract_lore,
             )
-            from novelforge.core.rag import save_first_chapter
+            from core.rag import save_first_chapter
 
             self.progress.emit("Creating novel record…")
             nid = self.manager.create_novel(self.title, self.genre, self.premise)
@@ -98,8 +126,8 @@ class SendMessageWorker(QThread):
 
     def run(self) -> None:
         try:
-            from novelforge.core.generators import classify_intent
-            from novelforge.core.rag import (
+            from core.generators import classify_intent
+            from core.rag import (
                 generate_next_chapter,
                 ask_story_question,
             )

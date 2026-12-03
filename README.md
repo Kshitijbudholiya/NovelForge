@@ -2,33 +2,32 @@
 
 > ⚠️ **Work in Progress** — NovelForge is actively under development. Features may change, break, or be incomplete. Not production-ready.
 
-**NovelForge** is an AI-powered desktop novel writer that runs entirely on your local machine. Give it a title, genre, and premise — it writes Chapter 1, remembers everything, and keeps writing with full narrative continuity across as many chapters as you want. Ask it questions about your story and it searches its vector memory to answer accurately.
+**NovelForge** is an AI-powered desktop novel writer. Your novels and vector memory stay on your machine; only the prompts sent to Evon v3.5 leave it. Give it a title, genre, and premise — it writes Chapter 1, remembers everything, and keeps writing with full narrative continuity across as many chapters as you want. Ask it questions about your story and it searches its vector memory to answer accurately.
 
-Built on three local services: **Ollama** for LLM inference, **Endee** for vector memory, and **PyQt6** for the desktop UI.
+Built on three pieces: **Gnani Evon v3.5** for writing (via the Gnani API), **ChromaDB** for local vector memory, and **PyQt6** for the desktop UI.
 
 ---
 ![NovelForge Screenshot](https://raw.githubusercontent.com/Kshitijbudholiya/NovelForge/main/images/Screen.png)
 
 ## What Makes This Different
 
-Most AI writing tools forget everything after each message. NovelForge doesn't. Every chapter you generate is broken into chunks, embedded, and stored across four dedicated Endee vector indexes — story, characters, lore, and summaries. When the next chapter is generated, the RAG layer retrieves the most semantically relevant chunks from all four indexes and feeds them into the prompt. Characters stay consistent. Locations don't move. Plot threads don't get dropped.
+Most AI writing tools forget everything after each message. NovelForge doesn't. Every chapter you generate is broken into chunks, embedded, and stored across four dedicated ChromaDB collections — story, characters, lore, and summaries. When the next chapter is generated, the RAG layer retrieves the most semantically relevant chunks from all four collections and feeds them into the prompt. Characters stay consistent. Locations don't move. Plot threads don't get dropped.
 
 ---
 
-## Powered by Endee
+## Powered by ChromaDB
 
-[Endee](https://endee.io) is the vector database that makes NovelForge's memory work. It runs locally via Docker, stores all embeddings on disk, and serves queries over HTTP — no cloud, no API keys, no data leaving your machine.
+[ChromaDB](https://www.trychroma.com) is the vector database behind NovelForge's memory. It runs in-process and persists to a local folder (`chroma-data/`), so there is no server or Docker container to start.
 
-**Why Endee for this project:**
+- **Four collections** — `story_memory`, `character_memory`, `lore_memory`, `summary_memory`, queried independently so character recall and lore recall don't interfere.
+- **Per-novel filtering** — every chunk carries a `novel_id`; queries use `where={"novel_id": ...}` so stories never bleed into each other.
+- **Cosine similarity** — collections are created with the cosine space.
+- **Built-in local embeddings** — Chroma's default embedder (all-MiniLM-L6-v2, ONNX, CPU) turns text into vectors. No embedding model to pull or serve. The model (~80 MB) is downloaded once on first use.
+- **Persistent** — everything written survives restarts. Set `NOVELFORGE_CHROMA_DIR` to store it elsewhere.
 
-- **Multi-index architecture** — NovelForge uses four separate indexes (`story_memory`, `character_memory`, `lore_memory`, `summary_memory`). Endee makes it trivial to create, manage, and query multiple indexes independently, so character recall and lore recall don't interfere with each other.
-- **Filtered queries** — Every vector is tagged with a `novel_id` filter. Endee's `$eq` filter operator means queries are always scoped to the active novel — no cross-contamination between your different stories.
-- **INT8 precision** — All indexes use `Precision.INT8` quantization. This halves the memory footprint of stored vectors with negligible quality loss, which matters when you're embedding hundreds of chunks across long novels.
-- **Cosine similarity** — The embedding model (`nomic-embed-text`) and cosine space type are a natural fit; semantic similarity is what you want when searching story memory by meaning, not distance.
-- **Persistent Docker volume** — Everything written to Endee survives restarts. Your novel memory is durable.
-- **Zero-latency cold start** — Indexes are lazily initialized; the first query creates the index if it doesn't exist, so there's no setup ceremony.
+## Powered by Gnani Evon v3.5
 
-**Endee docs:** https://docs.endee.io/quick-start
+All writing, planning, summarising, extraction and Q&A go to **Evon v3.5**, Gnani's language model, through the [Gnani chat-completions API](https://docs.gnani.ai/api/LLM/chat-completions) (`https://api.vachana.ai/v1`, model `evon-v3.5`). Thinking is turned off (`reasoning_effort: "none"`) because it counts against the output limit and the daily token quota.
 
 ---
 
@@ -41,91 +40,55 @@ Most AI writing tools forget everything after each message. NovelForge doesn't. 
 - **Collapsible sidebar** — novel tree with per-chapter navigation; click any chapter to load its full text and summary
 - **Per-context chat history** — separate conversation thread per novel and per chapter
 - **Story Bible** — characters, locations, factions, and lore auto-extracted from every chapter and saved to the novel's JSON metadata
-- **GPU-accelerated inference** — all Ollama calls (generation + embeddings) are configured to use full GPU offload
-- **Fully local** — Ollama, Endee, and the app all run on your machine; no data leaves it
+- **Local memory** — ChromaDB and your novels live on your machine
+- **No GPU needed** — generation runs on Gnani's API and embeddings run on CPU
 
 ---
 
-## Minimum Requirements
+## Requirements
 
-NovelForge runs heavy local inference. These are the **minimum tested specs**:
-
-| Component | Minimum |
+| Component | Requirement |
 |---|---|
-| GPU | NVIDIA RTX 4050 6 GB VRAM (or equivalent) |
-| RAM | 16 GB |
-| CPU | AMD Ryzen 7 (or equivalent 8-core) |
-| Storage | ~10 GB free (models + novel data) |
+| Python | 3.10+ |
+| Gnani API key | Evon v3.5 is offered to early-access registrants — see the [quickstart](https://docs.gnani.ai/api/LLM/quickstart) |
+| Network | Internet for the Gnani API, plus a one-time ~80 MB embedding-model download |
 | OS | Windows 10/11, Ubuntu 20.04+, macOS 12+ |
 
-> **Expected generation time:** 1–3 minutes per chapter or query, depending on GPU and chapter length. The `qwen3:8b` model runs at roughly 20–40 tokens/sec on an RTX 4050 with full GPU offload.
+> **Gnani limits (Free / Pay-as-you-go):** 1 request at a time, 60 requests/minute, **100,000 tokens/day** (input + output), 64K context. Each chapter takes five model calls and sends retrieved memory with each, so a daily quota covers a limited number of chapters. NovelForge retries rate-limit errors automatically; a spent daily quota resets at midnight IST.
 
 ---
 
-## Prerequisites
+## Setup
 
-You need **Ollama** and **Endee** running locally before launching NovelForge.
-
-### 1. Start Ollama
-
-Download and install Ollama from https://ollama.ai, then pull the two required models:
+Copy the example settings file and add your key:
 
 ```bash
-ollama pull qwen3:8b
-ollama pull nomic-embed-text
+cp .env.example .env      # Windows: copy .env.example .env
+# then edit .env and set GNANI_API_KEY
 ```
 
-Ollama starts automatically on install and runs at `http://localhost:11434`. Verify it's running:
+NovelForge reads `.env` from the folder you launch it in. Real environment variables (`export GNANI_API_KEY=...`) take precedence over the file.
 
-```bash
-ollama list
-```
+| Variable | Default | Purpose |
+|---|---|---|
+| `GNANI_API_KEY` | *(required)* | Gnani API key |
+| `GNANI_API_URL` | `https://api.vachana.ai/v1/chat/completions` | API endpoint |
+| `GNANI_MODEL` | `evon-v3.5` | Model name |
+| `NOVELFORGE_CHROMA_DIR` | `chroma-data` | Where vector memory is stored |
+| `NOVELFORGE_NOVELS_DIR` | `novels` | Where chapters and novel metadata are stored |
 
-You should see both `qwen3:8b` and `nomic-embed-text` listed.
-
-### 2. Start Endee (Docker)
-
-Endee runs as a Docker container. Install Docker Desktop from https://www.docker.com/products/docker-desktop first, then run:
-
-```bash
-docker run \
-  --ulimit nofile=100000:100000 \
-  -p 8080:8080 \
-  -v ./endee-data:/data \
-  --name endee-server \
-  --restart unless-stopped \
-  endeeio/endee-server:latest
-```
-
-What each flag does:
-
-| Flag | Purpose |
-|---|---|
-| `--ulimit nofile=100000:100000` | Raises the file descriptor limit — required for Endee's index files under load |
-| `-p 8080:8080` | Exposes Endee's HTTP API on localhost port 8080 |
-| `-v ./endee-data:/data` | Mounts a local folder so all vector data persists across restarts |
-| `--name endee-server` | Names the container so you can stop/start it easily |
-| `--restart unless-stopped` | Auto-restarts Endee if Docker restarts |
-
-Verify Endee is running by visiting http://localhost:8080 in your browser — you should see the Endee API response.
-
-To stop and restart later:
-
-```bash
-docker stop endee-server
-docker start endee-server
-```
-
-Full Endee documentation: https://docs.endee.io/quick-start
+---|---|---|
+| `GNANI_API_URL` | `https://api.vachana.ai/v1/chat/completions` | API endpoint |
+| `NOVELFORGE_CHROMA_DIR` | `chroma-data` | Where vector memory is stored |
 
 ---
 
 ## Installation
 
-Once Ollama and Endee are both running:
-
 ```bash
 pip install novelforge
+# or, from a source checkout:
+pip install -r requirements.txt
 ```
 
 ---
@@ -149,7 +112,7 @@ launch()
 
 1. Click **+ New Novel** in the top bar
 2. Enter a title, genre, and premise — then click **Generate Chapter 1**
-3. Wait 1–3 minutes while the chapter is generated, embedded, and saved
+3. Wait while the chapter is generated, embedded, and saved
 4. The chapter appears in the chat area and the sidebar updates with Chapter 1
 5. Type a chapter instruction (e.g. *"The lion and rat discover an abandoned village"*) and press **Send** or **Ctrl+Enter** to generate the next chapter
 6. Ask questions about your story at any time (e.g. *"What does the rat look like?"*)
@@ -163,6 +126,8 @@ launch()
 ```
 novelforge/
 ├── pyproject.toml
+├── requirements.txt
+├── .env.example             # copy to .env and add your Gnani key
 ├── README.md
 ├── LICENSE
 │
@@ -173,8 +138,9 @@ novelforge/
 │   ├── core/                    # backend — no UI dependency
 │   │   ├── __init__.py
 │   │   ├── prompts.py           # all LLM prompt templates
-│   │   ├── generators.py        # Ollama calls + GPU options
-│   │   ├── memory.py            # Endee vector DB layer (lazy init)
+│   │   ├── generators.py        # Gnani Evon v3.5 API client (retry, rate limits)
+│   │   ├── memory.py            # ChromaDB vector memory layer
+│   │   ├── reindex.py           # rebuild memory from chapter files
 │   │   ├── novel_manager.py     # JSON metadata + flat-file chapter storage
 │   │   └── rag.py               # RAG orchestration layer
 │   │
@@ -200,7 +166,7 @@ Chapter generated
   chunk_text()          splits chapter into 400-word chunks
        │
        ▼
-  get_embedding()       nomic-embed-text via Ollama (GPU accelerated)
+  Chroma embeds         built-in local embedder (all-MiniLM-L6-v2, CPU)
        │
        ├──▶ story_memory index      full chapter chunks
        ├──▶ summary_memory index    compressed continuity summary
@@ -212,10 +178,10 @@ Next chapter generation:
        │
        ▼
   retrieve_all_memory()
-       ├── story_memory.query(top_k=8)
-       ├── character_memory.query(top_k=6)
-       ├── lore_memory.query(top_k=6)
-       └── summary_memory.query(top_k=8)
+       ├── story_memory.query(n_results=8)
+       ├── character_memory.query(n_results=6)
+       ├── lore_memory.query(n_results=6)
+       └── summary_memory.query(n_results=8)
                  │
                  ▼
          context injected into LLM prompt
@@ -226,11 +192,23 @@ Next chapter generation:
 
 ---
 
+## Migrating from the Endee/Ollama version
+
+Chapters and the Story Bible are plain files and carry over untouched. Vector memory does not: Endee data is not read by ChromaDB. To rebuild story and summary memory for existing novels:
+
+```bash
+python -m  core.reindex
+```
+
+Character and lore memory refill as you generate new chapters.
+
+---
+
 ## Known Limitations
 
-- Generation time is 1–3 minutes — there is no streaming output yet; the full chapter appears when complete
-- The app has been tested on Windows 11 with an RTX 4050; other configurations may need tuning
-- Endee must be running before the app starts; there is no auto-start or connection retry yet
+- No streaming output yet; the full chapter appears when complete
+- Evon v3.5 is currently API-only for early-access users, so an internet connection and a key are required
+- Chroma's embedder is English-focused; retrieval on non-English chapters will be weaker than the Evon writing quality
 - Chapter deletion is not yet implemented in the UI
 - Export to EPUB/PDF is not yet implemented
 

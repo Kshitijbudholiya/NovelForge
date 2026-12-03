@@ -1,32 +1,28 @@
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QBrush, QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
-    QWidget,
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QVBoxLayout,
-    QHBoxLayout,
-    QFrame,
-    QSizePolicy,
+    QWidget,
 )
 
-from novelforge.ui.style import (
+from ui.icons import icon_label
+from ui.style import (
     C_AMBER,
+    C_AMBER_DIM,
     C_PANEL3,
     C_TEXT_DIM,
     C_TEXT_MUTED,
-    C_BUBBLE_USER,
-    C_BUBBLE_AI,
-    C_TEXT_BRIGHT,
-    C_TEXT,
-    C_BG,
 )
 
 
 class ToggleSwitch(QWidget):
 
-    toggled = __import__("PyQt6.QtCore", fromlist=["pyqtSignal"]).pyqtSignal(bool)
+    toggled = pyqtSignal(bool)
 
     _W, _H, _D, _P = 44, 24, 18, 3
 
@@ -124,11 +120,11 @@ class LoaderOverlay(QWidget):
 
         card = QFrame(self)
         card.setObjectName("loader_card")
-        card.setFixedWidth(320)
+        card.setFixedWidth(340)
 
         vbox = QVBoxLayout(card)
-        vbox.setSpacing(10)
-        vbox.setContentsMargins(28, 24, 28, 24)
+        vbox.setSpacing(12)
+        vbox.setContentsMargins(28, 24, 28, 22)
 
         row = QHBoxLayout()
         self._spinner = SpinnerWidget(36)
@@ -140,24 +136,26 @@ class LoaderOverlay(QWidget):
         self._title.setObjectName("loader_title")
         self._sub = QLabel("This may take a minute")
         self._sub.setObjectName("loader_subtitle")
+        self._sub.setWordWrap(True)
         text_col.addWidget(self._title)
         text_col.addWidget(self._sub)
-        row.addLayout(text_col)
+        row.addLayout(text_col, 1)
         vbox.addLayout(row)
 
         dot_row = QHBoxLayout()
         dot_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._dots: list[QLabel] = []
+        dot_row.setSpacing(8)
+        self._dots: list[QFrame] = []
         for _ in range(3):
-            d = QLabel("●")
-            d.setObjectName("loader_dot_off")
+            d = QFrame()
+            d.setFixedSize(8, 8)
             dot_row.addWidget(d)
-            dot_row.addSpacing(6)
             self._dots.append(d)
         vbox.addLayout(dot_row)
 
         self._card = card
         self._dot_idx = 0
+        self._paint_dots()
         self._dot_timer = QTimer(self)
         self._dot_timer.setInterval(400)
         self._dot_timer.timeout.connect(self._pulse_dot)
@@ -189,15 +187,14 @@ class LoaderOverlay(QWidget):
         self._dot_timer.stop()
         self.hide()
 
-    def _pulse_dot(self) -> None:
+    def _paint_dots(self) -> None:
         for i, d in enumerate(self._dots):
-            if i == self._dot_idx:
-                d.setObjectName("loader_dot_on")
-                d.setStyleSheet(f"color: {C_AMBER}; font-size: 8px;")
-            else:
-                d.setObjectName("loader_dot_off")
-                d.setStyleSheet(f"color: {C_TEXT_MUTED}; font-size: 8px;")
+            color = C_AMBER if i == self._dot_idx else C_TEXT_MUTED
+            d.setStyleSheet(f"background-color: {color}; border-radius: 4px;")
+
+    def _pulse_dot(self) -> None:
         self._dot_idx = (self._dot_idx + 1) % len(self._dots)
+        self._paint_dots()
 
 
 class MessageBubble(QWidget):
@@ -237,12 +234,15 @@ class MessageBubble(QWidget):
 
         bubble = QFrame()
         bubble.setObjectName("bubble_user" if is_user else "bubble_ai")
+        bubble.setMaximumWidth(560)
 
         bubble_layout = QVBoxLayout(bubble)
         bubble_layout.setContentsMargins(0, 0, 0, 0)
 
         body = QLabel(text)
         body.setObjectName("msg_text_user" if is_user else "msg_text_ai")
+        # AI output may contain "<" or "&": never let Qt guess it is HTML.
+        body.setTextFormat(Qt.TextFormat.PlainText)
         body.setWordWrap(True)
         body.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -268,37 +268,58 @@ class MessageBubble(QWidget):
 
 
 class EmptyState(QWidget):
+    """Centered icon + title + subtitle placeholder.
 
-    def __init__(self, has_novel: bool = False, parent=None) -> None:
+    Chat usage:   EmptyState(has_novel=bool)
+    Custom usage: EmptyState(icon_name=..., title=..., subtitle=..., hint=...)
+    """
+
+    def __init__(
+        self,
+        has_novel: bool = False,
+        icon_name: str = "sparkles",
+        title: str | None = None,
+        subtitle: str | None = None,
+        hint: str | None = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
+        if title is None:
+            if has_novel:
+                title = "No messages yet"
+                subtitle = (
+                    "Ask a question about the story, or give an\n"
+                    "instruction to write the next chapter."
+                )
+            else:
+                title = "Welcome to NovelForge"
+                subtitle = (
+                    "Create a new novel with the button above,\n"
+                    "or select one from the sidebar."
+                )
+
         vbox = QVBoxLayout(self)
         vbox.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        vbox.setSpacing(10)
+        vbox.setSpacing(8)
 
-        icon = QLabel("✦")
-        icon.setObjectName("empty_icon")
-        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        vbox.addWidget(icon)
+        icon = icon_label(icon_name, C_AMBER, 40, stroke=1.6)
+        vbox.addWidget(icon, 0, Qt.AlignmentFlag.AlignHCenter)
         vbox.addSpacing(6)
 
-        if has_novel:
-            title = QLabel("No messages yet")
-            sub = QLabel(
-                "Type an instruction below to continue the story,\n"
-                "or ask a question about it."
-            )
-        else:
-            title = QLabel("Welcome to NovelForge")
-            sub = QLabel(
-                "Create a new novel with the button above,\n"
-                "or select one from the sidebar."
-            )
+        t = QLabel(title)
+        t.setObjectName("empty_title")
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        vbox.addWidget(t)
 
-        title.setObjectName("empty_title")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub.setObjectName("empty_subtitle")
-        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if subtitle:
+            s = QLabel(subtitle)
+            s.setObjectName("empty_subtitle")
+            s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            vbox.addWidget(s)
 
-        vbox.addWidget(title)
-        vbox.addSpacing(4)
-        vbox.addWidget(sub)
+        if hint:
+            vbox.addSpacing(6)
+            h = QLabel(hint)
+            h.setObjectName("empty_hint")
+            h.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            vbox.addWidget(h)

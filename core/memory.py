@@ -1,73 +1,51 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
+from pathlib import Path
 
-from endee import Endee, Precision
-import ollama
+import chromadb
 
 STORY_INDEX = "story_memory"
 CHARACTER_INDEX = "character_memory"
 LORE_INDEX = "lore_memory"
 SUMMARY_INDEX = "summary_memory"
 
-EMBED_MODEL = "nomic-embed-text"
-
-EMBED_GPU_OPTIONS = {
-    "num_gpu": -1,
-    "main_gpu": 0,
-    "num_batch": 512,
-    "f16_kv": True,
-    "use_mmap": True,
-    "num_thread": 0,
-}
+# Chroma persists to a local folder (no server or Docker needed). Override
+# with NOVELFORGE_CHROMA_DIR. Like the novels/ folder, the default is
+# relative to the directory NovelForge is launched from.
+CHROMA_DIR = Path(os.environ.get("NOVELFORGE_CHROMA_DIR", "chroma-data"))
 
 
 @lru_cache(maxsize=None)
-def _client() -> Endee:
-    return Endee()
-
-
-def _ensure_index(name: str):
-    client = _client()
-    try:
-        return client.get_index(name)
-    except Exception:
-        client.create_index(
-            name=name,
-            dimension=768,
-            space_type="cosine",
-            precision=Precision.INT8,
-        )
-        return client.get_index(name)
+def _client() -> chromadb.ClientAPI:
+    return chromadb.PersistentClient(path=str(CHROMA_DIR))
 
 
 @lru_cache(maxsize=None)
-def _story_index():
-    return _ensure_index(STORY_INDEX)
-
-
-@lru_cache(maxsize=None)
-def _character_index():
-    return _ensure_index(CHARACTER_INDEX)
-
-
-@lru_cache(maxsize=None)
-def _lore_index():
-    return _ensure_index(LORE_INDEX)
-
-
-@lru_cache(maxsize=None)
-def _summary_index():
-    return _ensure_index(SUMMARY_INDEX)
-
-
-def get_embedding(text: str) -> list[float]:
-    response = ollama.embeddings(
-        model=EMBED_MODEL,
-        prompt=text,
-        options=EMBED_GPU_OPTIONS,
+def _collection(name: str):
+    # No embedding function is passed, so Chroma uses its built-in local
+    # embedder (all-MiniLM-L6-v2 via ONNX). It downloads ~80 MB on first use,
+    # then runs offline on CPU. Cosine is set once at creation.
+    return _client().get_or_create_collection(
+        name=name, metadata={"hnsw:space": "cosine"}
     )
-    return response["embedding"]
+
+
+def _story_index():
+    return _collection(STORY_INDEX)
+
+
+def _character_index():
+    return _collection(CHARACTER_INDEX)
+
+
+def _lore_index():
+    return _collection(LORE_INDEX)
+
+
+def _summary_index():
+    return _collection(SUMMARY_INDEX)
 
 
 def chunk_text(text: str, chunk_size: int = 400) -> list[str]:
@@ -78,28 +56,23 @@ def chunk_text(text: str, chunk_size: int = 400) -> list[str]:
 
 
 def _upsert(
-    index, novel_id: str, doc_type: str, chapter_number: int, text: str
+    collection, novel_id: str, doc_type: str, chapter_number: int, text: str
 ) -> None:
-    vectors = []
-    for i, chunk in enumerate(chunk_text(text)):
-        vectors.append(
+    chunks = chunk_text(text)
+    if not chunks:
+        return
+    collection.upsert(
+        ids=[f"{novel_id}_{doc_type}_{chapter_number}_{i}" for i in range(len(chunks))],
+        documents=chunks,
+        metadatas=[
             {
-                "id": f"{novel_id}_{doc_type}_{chapter_number}_{i}",
-                "vector": get_embedding(chunk),
-                "meta": {
-                    "novel_id": novel_id,
-                    "doc_type": doc_type,
-                    "chapter": chapter_number,
-                    "text": chunk,
-                },
-                "filter": {
-                    "novel_id": novel_id,
-                    "chapter": str(chapter_number),
-                },
+                "novel_id": novel_id,
+                "doc_type": doc_type,
+                "chapter": chapter_number,
             }
-        )
-    if vectors:
-        index.upsert(vectors)
+        ]
+        * len(chunks),
+    )
 
 
 def save_story(novel_id: str, chapter_number: int, text: str) -> None:
@@ -118,16 +91,17 @@ def save_lore(novel_id: str, chapter_number: int, text: str) -> None:
     _upsert(_lore_index(), novel_id, "lore", chapter_number, text)
 
 
-def search_index(index, novel_id: str, query: str, top_k: int = 5) -> str:
-    results = index.query(
-        vector=get_embedding(query),
-        top_k=top_k,
-        filter=[{"novel_id": {"$eq": novel_id}}],
+def search_index(collection, novel_id: str, query: str, top_k: int = 5) -> str:
+    total = collection.count()
+    if total == 0:
+        return ""
+    results = collection.query(
+        query_texts=[query],
+        n_results=min(top_k, total),
+        where={"novel_id": novel_id},
     )
-    memories = [
-        item["meta"]["text"] for item in results if item.get("meta", {}).get("text")
-    ]
-    return "\n\n".join(memories)
+    documents = (results.get("documents") or [[]])[0]
+    return "\n\n".join(d for d in documents if d)
 
 
 def retrieve_story_memory(novel_id: str, query: str, top_k: int = 5) -> str:
